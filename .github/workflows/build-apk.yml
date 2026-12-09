@@ -21,17 +21,19 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android 17 SDK (API 37)
+      - name: Install Android 17 SDK (Built-in sdkmanager)
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          if ! sdkmanager "platforms;android-37" "build-tools;37.0.0"; then
-            if ! sdkmanager --channel=3 "platforms;android-37" "build-tools;37.0.0"; then
-              sdkmanager "platforms;android-36" "build-tools;36.0.0"
-              sed -i 's/compileSdk = 37/compileSdk = 36/g; s/targetSdk = 37/targetSdk = 36/g' VoidLauncher_Android17/app/build.gradle.kts
-            fi
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          if "$SDKM" "platforms;android-37" "build-tools;37.0.0"; then
+            echo "Android 17 (API 37) ready"
+          elif "$SDKM" --channel=3 "platforms;android-37" "build-tools;37.0.0"; then
+            echo "Android 17 Preview (API 37) ready"
+          elif "$SDKM" "platforms;android-36" "build-tools;36.0.0"; then
+            sed -i 's/compileSdk = 37/compileSdk = 36/g; s/targetSdk = 37/targetSdk = 36/g' VoidLauncher_Android17/app/build.gradle.kts
+          else
+            "$SDKM" "platforms;android-35" "build-tools;35.0.0"
+            sed -i 's/compileSdk = 37/compileSdk = 35/g; s/targetSdk = 37/targetSdk = 35/g' VoidLauncher_Android17/app/build.gradle.kts
           fi
 
       - name: Setup Gradle
