@@ -1,9 +1,12 @@
-name: Build Void Launcher v7 Release APK
+name: Build VoidLauncher APK
 
-on:
+"on":
   push:
-    branches: [ "main" ]
+    branches: [main, master]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -13,32 +16,81 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip project
-        run: unzip -o VoidLauncher_Android17.zip
+      - name: Find and unzip project
+        shell: bash
+        run: |
+          set -e
+          echo "Repository contents:"
+          ls -la
+
+          ZIP="$(find . -path './.git' -prune -o -type f -iname 'VoidLauncher*.zip' -print | head -n 1)"
+          if [ -z "$ZIP" ]; then
+            ZIP="$(find . -path './.git' -prune -o -type f -iname '*.zip' -print | head -n 1)"
+          fi
+
+          if [ -n "$ZIP" ]; then
+            echo "Found zip: $ZIP"
+            mkdir -p extracted
+            unzip -o "$ZIP" -d extracted
+            SEARCH_ROOT="extracted"
+          else
+            echo "No zip found; assuming the project files are in the repository directly."
+            SEARCH_ROOT="."
+          fi
+
+          SETTINGS_FILE="$(find "$SEARCH_ROOT" -name 'settings.gradle.kts' -print | head -n 1)"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "::error::settings.gradle.kts not found. Upload the project zip to the repository root."
+            find . -maxdepth 4 -type f | head -n 100
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          echo "Project directory: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Install Android SDK 36
+        shell: bash
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "platform-tools"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
+          gradle-version: "8.14.3"
 
       - name: Build Release APK
-        working-directory: VoidLauncher_Android17
-        run: gradle assembleRelease --no-daemon
+        shell: bash
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assembleRelease --stacktrace
 
-      - name: Upload Downloadable APK
+      - name: Prepare downloadable APK
+        shell: bash
+        run: |
+          set -e
+          APK="$(find "$PROJECT_DIR" -path '*outputs/apk/release/*.apk' -type f | head -n 1)"
+          if [ -z "$APK" ]; then
+            echo "::error::Release APK not found after build."
+            find "$PROJECT_DIR" -name '*.apk' -type f
+            exit 1
+          fi
+          echo "Built APK: $APK"
+          cp "$APK" VoidLauncher-v15.apk
+          ls -lh VoidLauncher-v15.apk
+
+      - name: Upload downloadable APK
         uses: actions/upload-artifact@v4
         with:
-          name: VoidLauncher-v7-UltraLite-APK
-          path: VoidLauncher_Android17/app/build/outputs/apk/release/*.apk
+          name: VoidLauncher-APK
+          path: VoidLauncher-v15.apk
           if-no-files-found: error
